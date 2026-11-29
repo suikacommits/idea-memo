@@ -1,0 +1,13 @@
+{
+  "name": "アイデアメモ (AI無し)",
+  "short_name": "メモ(手動)",
+  "start_url": "./no-ai.html",
+  "display": "standalone",
+  "background_color": "#fdf4f9",
+  "theme_color": "#a21caf",
+  "share_target": {
+    "action": "./no-ai.html",
+    "method": "GET",
+    "params": { "title": "title", "text": "text", "url": "url" }
+  }
+}

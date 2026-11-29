@@ -1,0 +1,13 @@
+{
+  "name": "アイデアメモ (AI有り)",
+  "short_name": "メモ(AI)",
+  "start_url": "./ai.html",
+  "display": "standalone",
+  "background_color": "#f3f6fa",
+  "theme_color": "#0067c0",
+  "share_target": {
+    "action": "./ai.html",
+    "method": "GET",
+    "params": { "title": "title", "text": "text", "url": "url" }
+  }
+}

@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>アイデアメモ（AI有りVER）</title>
+  <link rel="manifest" href="manifest-ai.json">
+  <link rel="stylesheet" href="style.css">
+  <script>window.APP_MODE = "ai";</script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-left">
+      <span>💡 アイデアメモ (AI有り)</span>
+      <span id="authStatus" style="font-size:12px;font-weight:400;opacity:0.9;"></span>
+    </div>
+    <div class="header-right">
+      <button id="btnShowConflicts" class="btn btn-warn btn-sm" style="display:none;"></button>
+      <label style="font-size:12px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;">
+        <input type="checkbox" id="chkAutoSync" checked> 自動同期
+      </label>
+      <button id="btnManualSync" class="btn btn-header btn-sm">🔄同期</button>
+      <button id="btnOpenImport" class="btn btn-header btn-sm">📥取込</button>
+      <button id="btnOpenSettings" class="btn btn-header btn-sm">⚙️設定</button>
+      <button id="btnLogin" class="btn btn-header btn-sm">Googleログイン</button>
+      <button id="btnLogout" class="btn btn-header btn-sm" style="display:none;">ログアウト</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <textarea id="memoInput" class="composer-textarea" placeholder="思い付いたアイデアをすぐメモ... (Ctrl+Enterで保存)"></textarea>
+      <div class="composer-bar">
+        <div class="composer-options">
+          
+        <label><input type="checkbox" id="chkAiTag"> 🤖AI自動タグ</label>
+        <label><input type="checkbox" id="chkAiRefine"> ✨AI文章整形</label>
+    
+          <label><input type="checkbox" id="chkDictTag" checked> 📖辞書自動タグ</label>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button id="btnCancelEdit" class="btn" style="display:none;">キャンセル</button>
+          <button id="btnSaveMemo" class="btn btn-primary">💾 保存</button>
+        </div>
+      </div>
+
+      <div style="margin-top:10px;">
+        <div class="tag-section-header">
+          <strong style="font-size:12px;color:var(--text-sub);">タグ選択（ドラッグで並び替え可）</strong>
+        </div>
+        <div id="catTabs" class="cat-tabs"></div>
+        <div id="composerTagList" class="tag-list"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="search-row">
+        <input id="searchKeyword" class="search-input" type="search" placeholder="🔍 フリーワード検索...">
+        <select id="searchMode">
+          <option value="AND">タグ: AND (すべて含む)</option>
+          <option value="OR">タグ: OR (どれか含む)</option>
+        </select>
+        <select id="sortOrder">
+          <option value="created_desc">新しい順</option>
+          <option value="created_asc">古い順</option>
+          <option value="updated_desc">更新順</option>
+        </select>
+        <button id="btnClearSearch" class="btn btn-sm">クリア</button>
+      </div>
+      <div style="font-size:11px;color:var(--text-sub);margin-bottom:4px;">
+        検索タグ（1回押し＝含む / 2回押し＝除外 / 3回押し＝解除）
+      </div>
+      <div id="searchTagList" class="tag-list"></div>
+      <div id="activeSearchTags" style="font-size:12px;color:var(--primary);margin-top:6px;font-weight:600;"></div>
+    </section>
+
+    <section class="card">
+      <div class="memo-toolbar">
+        <span id="memoCount" style="font-weight:600;">読み込み中...</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button id="btnCopySelected" class="btn btn-sm">📋 選択メモをコピー</button>
+          <button id="btnCopyFiltered" class="btn btn-sm btn-primary">📋 検索結果を全コピー</button>
+        </div>
+      </div>
+      <div id="memoList"></div>
+    </section>
+  </main>
+
+  <div id="copyModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <span>📋 コピー＆分割コピー</span>
+        <button class="btn btn-sm" data-close-modal>閉じる</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <select id="copyContentMode">
+          <option value="both">原文＋AI整形</option>
+          <option value="raw">原文のみ</option>
+          <option value="refined">AI整形のみ</option>
+        </select>
+        <select id="copyChunkSize">
+          <option value="5000">5,000文字ごとに分割</option>
+          <option value="10000" selected>10,000文字ごとに分割</option>
+          <option value="30000">30,000文字ごとに分割</option>
+          <option value="99999999">分割しない</option>
+        </select>
+      </div>
+      <div id="copyInfo" style="font-size:13px;font-weight:600;"></div>
+      <div id="copyChunkButtons" class="chunk-btn-grid"></div>
+    </div>
+  </div>
+
+  <div id="conflictModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <span>⚠️ 競合メモの比較・整理</span>
+        <button class="btn btn-sm" data-close-modal>閉じる</button>
+      </div>
+      <div id="conflictListBody"></div>
+    </div>
+  </div>
+
+  <div id="importModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <span>📥 一括取り込み（Gemini会話・TXTファイル）</span>
+        <button class="btn btn-sm" data-close-modal>閉じる</button>
+      </div>
+      <div id="fileDropZone" class="drop-zone">
+        ここに .txt / .md ファイルをドラッグ＆ドロップ
+      </div>
+      <div style="margin:6px 0;">
+        区切り文字: <input id="bulkDelimiter" value="---" style="width:80px;padding:3px;">
+      </div>
+      <textarea id="bulkImportText" class="composer-textarea" style="min-height:140px;" placeholder="Geminiとの会話まとめ等を貼り付け（区切り文字ごとに複数メモとして登録されます）"></textarea>
+      <div style="margin-top:8px;text-align:right;">
+        <button id="btnRunBulkImport" class="btn btn-primary">一括登録する</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="settingsModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <span>⚙️ 設定・タグ管理・バックアップ</span>
+        <button class="btn btn-sm" data-close-modal>閉じる</button>
+      </div>
+
+      <h4>🏷️ タグの追加・色変更・削除</h4>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+        <select id="newTagCat"></select>
+        <input id="newTagName" placeholder="新しいタグ名" style="padding:4px 8px;">
+        <input id="newTagColor" type="color" value="#2563eb">
+        <button id="btnAddTag" class="btn btn-primary btn-sm">追加</button>
+      </div>
+      <div id="tagManagerList" style="max-height:180px;overflow-y:auto;border:1px solid var(--border);padding:8px;border-radius:6px;margin-bottom:10px;"></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+        <button id="btnExportTags" class="btn btn-sm">📤 タグ・辞書設定を書き出し</button>
+        <label class="btn btn-sm">📥 タグ・辞書設定を読み込み<input id="fileImportTags" type="file" accept=".json" style="display:none;"></label>
+      </div>
+
+      <hr>
+      <h4>📖 辞書による自動タグ付けルール</h4>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+        <input id="dictKeyword" placeholder="含まれる単語 (例: 伏線)" style="padding:4px 8px;">
+        <input id="dictTagName" placeholder="付けるタグ名 (例: 🧵伏線を隠せる)" style="padding:4px 8px;">
+        <button id="btnAddDict" class="btn btn-sm btn-primary">追加</button>
+      </div>
+      <div id="dictList" style="max-height:120px;overflow-y:auto;margin-bottom:12px;"></div>
+
+      
+      <hr>
+      <h4>🤖 AIエンジン設定（Gemini / OpenAI互換）</h4>
+      <div style="display:grid;gap:6px;margin-bottom:10px;">
+        <label>プロバイダー:
+          <select id="aiProvider">
+            <option value="gemini">Gemini API</option>
+            <option value="openai_compat">OpenAI互換 (OpenAI / Groq / OpenRouter / Ollama等)</option>
+          </select>
+        </label>
+        <label>Geminiキー切替:
+          <select id="aiGeminiKeyType">
+            <option value="free">無料枠キーを使用</option>
+            <option value="paid">有料枠キーを使用</option>
+          </select>
+        </label>
+        <input id="aiGeminiFreeKey" type="password" placeholder="Gemini 無料APIキー" class="search-input">
+        <input id="aiGeminiPaidKey" type="password" placeholder="Gemini 有料APIキー" class="search-input">
+        <input id="aiGeminiModel" type="text" placeholder="Geminiモデル名 (例: gemini-2.5-flash)" class="search-input">
+        <input id="aiCompatUrl" type="text" placeholder="OpenAI互換URL (例: https://api.groq.com/openai/v1/chat/completions)" class="search-input">
+        <input id="aiCompatKey" type="password" placeholder="OpenAI互換 APIキー" class="search-input">
+        <input id="aiCompatModel" type="text" placeholder="モデル名 (例: llama-3.3-70b-versatile)" class="search-input">
+        <button id="btnSaveAiConfig" class="btn btn-primary">AI設定を保存</button>
+      </div>
+    
+
+      <hr>
+      <h4>💾 全メモ バックアップ＆復元</h4>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button id="btnBackupJson" class="btn btn-sm btn-primary">完全バックアップ (JSON)</button>
+        <button id="btnBackupTxt" class="btn btn-sm">閲覧用書き出し (TXT)</button>
+        <label class="btn btn-sm">復元 (JSON読込)<input id="fileRestoreJson" type="file" accept=".json" style="display:none;"></label>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+  <script src="firebase-config.js"></script>
+  <script src="default-tags.js"></script>
+  <script src="ai-engine.js"></script>
+  <script src="app-core.js"></script>
+  <script>
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+  </script>
+</body>
+</html>
