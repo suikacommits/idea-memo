@@ -1,8 +1,4 @@
-// ============================================================
 // AIエンジン（AI有りVER専用モジュール）
-// ※ no-ai.html からはこのファイルを一切読み込みません
-// アダプター方式：Gemini / OpenAI互換(OpenAI, Groq, OpenRouter, Ollama等)
-// ============================================================
 window.AIEngine = {
   getConfig() {
     const raw = localStorage.getItem("idea_ai_config");
@@ -17,15 +13,12 @@ window.AIEngine = {
       compatModel: "gpt-4o-mini"
     };
   },
-
   saveConfig(cfg) {
     localStorage.setItem("idea_ai_config", JSON.stringify(cfg));
   },
-
   async processMemo({ text, existingTags, allTagNames, doTag, doRefine }) {
     const cfg = this.getConfig();
     const prompt = this.buildPrompt(text, existingTags, allTagNames, doTag, doRefine);
-
     let rawResult = "";
     if (cfg.provider === "gemini") {
       const apiKey = cfg.geminiKeyType === "paid" ? cfg.geminiPaidKey : cfg.geminiFreeKey;
@@ -35,10 +28,8 @@ window.AIEngine = {
       if (!cfg.compatUrl) throw new Error("APIエンドポイントURLが設定されていません");
       rawResult = await this.callOpenAICompat(cfg.compatUrl, cfg.compatKey, cfg.compatModel, prompt);
     }
-
     return this.parseResponse(rawResult, allTagNames);
   },
-
   buildPrompt(text, existingTags, allTagNames, doTag, doRefine) {
     let instructions = "以下のアイデアメモを分析し、必ずJSON形式のみで返答してください。余計な前置きやマークダウン記号は不要です。\n";
     if (doTag) {
@@ -54,7 +45,6 @@ window.AIEngine = {
     instructions += `\n出力JSON形式: {"addedTags": ["タグ名"], "refinedText": "整えた文章"}\n\n--- メモ本文 ---\n${text}`;
     return instructions;
   },
-
   async callGemini(apiKey, model, prompt) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const res = await fetch(url, {
@@ -72,7 +62,6 @@ window.AIEngine = {
     const data = await res.json();
     return data.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
   },
-
   async callOpenAICompat(url, apiKey, model, prompt) {
     const headers = { "Content-Type": "application/json" };
     if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
@@ -95,7 +84,6 @@ window.AIEngine = {
     const data = await res.json();
     return data.choices?.[0]?.message?.content || "{}";
   },
-
   parseResponse(rawText, allTagNames) {
     const cleaned = rawText.replace(/```json/gi, "").replace(/```/g, "").trim();
     const parsed = JSON.parse(cleaned);

@@ -1,3 +1,4 @@
+// Firebase設定ファイル（設定済み）
 window.FIREBASE_CONFIG = {
   apiKey: "AIzaSyA8C7KxFBB4N3QM2cf_4gq2OT9O3aQCeNk",
   authDomain: "idea-memo-1e54d.firebaseapp.com",

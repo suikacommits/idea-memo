@@ -3,88 +3,108 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>アイデアメモ（AI有りVER）</title>
+  <title>404 Not Found</title>
   <link rel="manifest" href="manifest-ai.json">
   <link rel="stylesheet" href="style.css">
   <script>window.APP_MODE = "ai";</script>
 </head>
 <body>
-  <header class="app-header">
-    <div class="header-left">
-      <span>💡 アイデアメモ (AI有り)</span>
-      <span id="authStatus" style="font-size:12px;font-weight:400;opacity:0.9;"></span>
-    </div>
-    <div class="header-right">
-      <button id="btnShowConflicts" class="btn btn-warn btn-sm" style="display:none;"></button>
-      <label style="font-size:12px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;">
-        <input type="checkbox" id="chkAutoSync" checked> 自動同期
-      </label>
-      <button id="btnManualSync" class="btn btn-header btn-sm">🔄同期</button>
-      <button id="btnOpenImport" class="btn btn-header btn-sm">📥取込</button>
-      <button id="btnOpenSettings" class="btn btn-header btn-sm">⚙️設定</button>
-      <button id="btnLogin" class="btn btn-header btn-sm">Googleログイン</button>
-      <button id="btnLogout" class="btn btn-header btn-sm" style="display:none;">ログアウト</button>
-    </div>
-  </header>
+  <!-- 未ログイン時のカムフラージュ画面 -->
+  <div id="guestScreen">
+    <h1>404</h1>
+    <p>お探しのページは見つかりませんでした。</p>
+    <p>このコンテンツは削除されたか、URLが変更された可能性があります。</p>
+    <button id="btnGuestLogin">管理ログイン</button>
+  </div>
 
-  <main class="container">
-    <section class="card">
-      <textarea id="memoInput" class="composer-textarea" placeholder="思い付いたアイデアをすぐメモ... (Ctrl+Enterで保存)"></textarea>
-      <div class="composer-bar">
-        <div class="composer-options">
-          
+  <!-- ログイン後に表示されるアプリ本体 -->
+  <div id="appShell">
+    <header class="app-header">
+      <div class="header-left">
+        <span>💡 アイデアメモ (AI有り)</span>
+        <span id="authStatus" style="font-size:12px;font-weight:400;opacity:0.9;"></span>
+      </div>
+      <div class="header-right">
+        <button id="btnShowConflicts" class="btn btn-warn btn-sm" style="display:none;"></button>
+        <label style="font-size:12px;display:inline-flex;align-items:center;gap:3px;cursor:pointer;">
+          <input type="checkbox" id="chkAutoSync" checked> 自動同期
+        </label>
+        <button id="btnManualSync" class="btn btn-header btn-sm">🔄同期</button>
+        <button id="btnOpenImport" class="btn btn-header btn-sm">📥取込</button>
+        <button id="btnOpenSettings" class="btn btn-header btn-sm">⚙️設定</button>
+        <button id="btnLogin" class="btn btn-header btn-sm">Googleログイン</button>
+        <button id="btnLogout" class="btn btn-header btn-sm" style="display:none;">ログアウト</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="card">
+        <textarea id="memoInput" class="composer-textarea" placeholder="思い付いたアイデアをすぐメモ... (Ctrl+Enterで保存)"></textarea>
+        <div class="composer-bar">
+          <div class="composer-options">
+            
         <label><input type="checkbox" id="chkAiTag"> 🤖AI自動タグ</label>
         <label><input type="checkbox" id="chkAiRefine"> ✨AI文章整形</label>
     
-          <label><input type="checkbox" id="chkDictTag" checked> 📖辞書自動タグ</label>
+            <label><input type="checkbox" id="chkDictTag" checked> 📖辞書自動タグ</label>
+          </div>
+          <div class="composer-actions">
+            <span id="saveAlertText" class="save-alert-text">保存おす！</span>
+            <button id="btnCancelEdit" class="btn" style="display:none;">キャンセル</button>
+            <button id="btnSaveMemo" class="btn btn-primary">💾 保存</button>
+          </div>
         </div>
-        <div style="display:flex;gap:6px;">
-          <button id="btnCancelEdit" class="btn" style="display:none;">キャンセル</button>
-          <button id="btnSaveMemo" class="btn btn-primary">💾 保存</button>
-        </div>
-      </div>
 
-      <div style="margin-top:10px;">
-        <div class="tag-section-header">
-          <strong style="font-size:12px;color:var(--text-sub);">タグ選択（ドラッグで並び替え可）</strong>
-        </div>
-        <div id="catTabs" class="cat-tabs"></div>
-        <div id="composerTagList" class="tag-list"></div>
-      </div>
-    </section>
+        <!-- 選択したタグの表示欄（保存ボタンとタグ選択の間） -->
+        <div id="selectedTagsPreview" class="selected-tags-bar"></div>
 
-    <section class="card">
-      <div class="search-row">
-        <input id="searchKeyword" class="search-input" type="search" placeholder="🔍 フリーワード検索...">
-        <select id="searchMode">
-          <option value="AND">タグ: AND (すべて含む)</option>
-          <option value="OR">タグ: OR (どれか含む)</option>
-        </select>
-        <select id="sortOrder">
-          <option value="created_desc">新しい順</option>
-          <option value="created_asc">古い順</option>
-          <option value="updated_desc">更新順</option>
-        </select>
-        <button id="btnClearSearch" class="btn btn-sm">クリア</button>
-      </div>
-      <div style="font-size:11px;color:var(--text-sub);margin-bottom:4px;">
-        検索タグ（1回押し＝含む / 2回押し＝除外 / 3回押し＝解除）
-      </div>
-      <div id="searchTagList" class="tag-list"></div>
-      <div id="activeSearchTags" style="font-size:12px;color:var(--primary);margin-top:6px;font-weight:600;"></div>
-    </section>
-
-    <section class="card">
-      <div class="memo-toolbar">
-        <span id="memoCount" style="font-weight:600;">読み込み中...</span>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button id="btnCopySelected" class="btn btn-sm">📋 選択メモをコピー</button>
-          <button id="btnCopyFiltered" class="btn btn-sm btn-primary">📋 検索結果を全コピー</button>
+        <div style="margin-top:10px;">
+          <div class="tag-section-header">
+            <strong style="font-size:12px;color:var(--text-sub);">タグ選択（ドラッグで並び替え可）</strong>
+          </div>
+          <div id="catTabs" class="cat-tabs"></div>
+          <div id="composerTagList" class="tag-list"></div>
         </div>
-      </div>
-      <div id="memoList"></div>
-    </section>
-  </main>
+      </section>
+
+      <section class="card">
+        <div class="search-row">
+          <input id="searchKeyword" class="search-input" type="search" placeholder="🔍 フリーワード検索...">
+          <select id="searchMode">
+            <option value="AND">タグ: AND (すべて含む)</option>
+            <option value="OR">タグ: OR (どれか含む)</option>
+          </select>
+          <select id="sortOrder">
+            <option value="created_desc">新しい順</option>
+            <option value="created_asc">古い順</option>
+            <option value="updated_desc">更新順</option>
+          </select>
+          <button id="btnClearSearch" class="btn btn-sm">クリア</button>
+        </div>
+        <div style="font-size:11px;color:var(--text-sub);margin-bottom:4px;">
+          検索タグ（1回押し＝含む / 2回押し＝除外 / 3回押し＝解除）
+        </div>
+        <!-- 検索欄専用のタググループ切替（入力欄と連動） -->
+        <div id="searchCatTabs" class="cat-tabs"></div>
+        <div id="searchTagList" class="tag-list"></div>
+        <div id="activeSearchTags" style="font-size:12px;color:var(--primary);margin-top:6px;font-weight:600;"></div>
+      </section>
+
+      <section class="card">
+        <div class="memo-toolbar">
+          <span id="memoCount" style="font-weight:600;">読み込み中...</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button id="btnCopySelected" class="btn btn-sm">📋 選択メモをコピー</button>
+            <button id="btnCopyFiltered" class="btn btn-sm btn-primary">📋 検索結果を全コピー</button>
+          </div>
+        </div>
+        <div id="memoList"></div>
+      </section>
+    </main>
+
+    <!-- 一番上のメモ入力欄へ戻るフローティングボタン -->
+    <button id="btnScrollTop">⬆️ メモ入力へ</button>
+  </div>
 
   <div id="copyModal" class="modal-backdrop">
     <div class="modal">
@@ -146,14 +166,21 @@
         <button class="btn btn-sm" data-close-modal>閉じる</button>
       </div>
 
-      <h4>🏷️ タグの追加・色変更・削除</h4>
+      <h4>🕒 最近使ったタグの表示件数</h4>
+      <div style="display:flex;gap:6px;align-items:center;margin-bottom:12px;">
+        <input id="recentLimitInput" type="number" min="5" max="60" value="30" style="width:70px;padding:4px 8px;"> 件（20〜40推奨）
+        <button id="btnSaveRecentLimit" class="btn btn-primary btn-sm">変更</button>
+      </div>
+
+      <hr>
+      <h4>🏷️ タグの追加・色変更・グループ名変更・削除</h4>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
         <select id="newTagCat"></select>
         <input id="newTagName" placeholder="新しいタグ名" style="padding:4px 8px;">
         <input id="newTagColor" type="color" value="#2563eb">
         <button id="btnAddTag" class="btn btn-primary btn-sm">追加</button>
       </div>
-      <div id="tagManagerList" style="max-height:180px;overflow-y:auto;border:1px solid var(--border);padding:8px;border-radius:6px;margin-bottom:10px;"></div>
+      <div id="tagManagerList" style="max-height:200px;overflow-y:auto;border:1px solid var(--border);padding:8px;border-radius:6px;margin-bottom:10px;"></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
         <button id="btnExportTags" class="btn btn-sm">📤 タグ・辞書設定を書き出し</button>
         <label class="btn btn-sm">📥 タグ・辞書設定を読み込み<input id="fileImportTags" type="file" accept=".json" style="display:none;"></label>

@@ -1,6 +1,5 @@
 // ============================================================
-// アイデア・メモ整理ソフト コアエンジン
-// AI有りVER / AI無しVER 共通（DB・ローカルキャッシュは完全分離）
+// アイデア・メモ整理ソフト コアエンジン v2
 // ============================================================
 (function() {
   const MODE = window.APP_MODE || "noai";
@@ -18,6 +17,9 @@
   let memos = [];
   let tagCategories = [];
   let dictRules = [];
+  let recentTags = [];
+  let recentLimit = Number(localStorage.getItem(LS_PREFIX + "recentLimit") || 30);
+  let tagsUpdatedAt = Number(localStorage.getItem(LS_PREFIX + "tagsUpdatedAt") || 0);
   let activeCatId = "eval";
 
   let composerSelectedTags = new Set();
@@ -32,18 +34,17 @@
 
   document.addEventListener("DOMContentLoaded", async () => {
     loadLocalSettings();
-    renderTagPalette();
     bindUIEvents();
     handleWebShareTarget();
-
-    setTimeout(async () => {
-      await initIndexedDB();
-      await loadMemosFromIDB();
-      renderMemoList();
-      updateConflictBadge();
-      initFirebase();
-    }, 10);
+    initFirebase();
   });
+
+  function showAppShell(isLoggedIn) {
+    const guest = document.getElementById("guestScreen");
+    const shell = document.getElementById("appShell");
+    if (guest) guest.style.display = isLoggedIn ? "none" : "flex";
+    if (shell) shell.style.display = isLoggedIn ? "block" : "none";
+  }
 
   function toast(msg) {
     const el = document.getElementById("toast");
@@ -58,6 +59,12 @@
     const savedTags = localStorage.getItem(LS_PREFIX + "tags");
     tagCategories = savedTags ? JSON.parse(savedTags) : JSON.parse(JSON.stringify(window.DEFAULT_TAG_CATEGORIES));
 
+    // v2追加タグの自動マージ（1回のみ）
+    if (!localStorage.getItem(LS_PREFIX + "v2_tags_migrated")) {
+      mergeNewDefaultTags();
+      localStorage.setItem(LS_PREFIX + "v2_tags_migrated", "1");
+    }
+
     const savedDict = localStorage.getItem(LS_PREFIX + "dict");
     dictRules = savedDict ? JSON.parse(savedDict) : [
       { keyword: "マインスイーパー", tagName: "🚩マインスイーパー関連" },
@@ -66,21 +73,63 @@
       { keyword: "ドット絵", tagName: "👾ドット絵" }
     ];
 
+    const savedRecent = localStorage.getItem(LS_PREFIX + "recentTags");
+    recentTags = savedRecent ? JSON.parse(savedRecent) : [];
+
     const autoSyncChk = document.getElementById("chkAutoSync");
     if (autoSyncChk) autoSyncChk.checked = autoSyncEnabled;
   }
 
+  function mergeNewDefaultTags() {
+    const additions = [
+      { catId: "eval", tag: { id: "t_unsorted", name: "📂未整理", color: "#64748b" } },
+      { catId: "review", tag: { id: "t_ref_other", name: "📚他作を参考", color: "#0f766e" } },
+      { catId: "review", tag: { id: "t_ref_anime", name: "📺アニメ", color: "#2563eb" } },
+      { catId: "review", tag: { id: "t_ref_game", name: "🎮ゲーム", color: "#4f46e5" } },
+      { catId: "review", tag: { id: "t_ref_novel", name: "📖ノベル", color: "#7c3aed" } }
+    ];
+    let changed = false;
+    additions.forEach(item => {
+      const cat = tagCategories.find(c => c.id === item.catId);
+      if (cat && !cat.tags.some(t => t.id === item.tag.id || t.name === item.tag.name)) {
+        cat.tags.push(item.tag);
+        changed = true;
+      }
+    });
+    if (changed) {
+      tagsUpdatedAt = Date.now();
+      localStorage.setItem(LS_PREFIX + "tags", JSON.stringify(tagCategories));
+      localStorage.setItem(LS_PREFIX + "tagsUpdatedAt", String(tagsUpdatedAt));
+    }
+  }
+
   function saveLocalTags() {
+    tagsUpdatedAt = Date.now();
     localStorage.setItem(LS_PREFIX + "tags", JSON.stringify(tagCategories));
-    if (autoSyncEnabled && currentUser) syncTagsToCloud();
+    localStorage.setItem(LS_PREFIX + "tagsUpdatedAt", String(tagsUpdatedAt));
+    if (autoSyncEnabled && currentUser) syncMetaToCloud();
   }
 
   function saveLocalDict() {
+    tagsUpdatedAt = Date.now();
     localStorage.setItem(LS_PREFIX + "dict", JSON.stringify(dictRules));
+    localStorage.setItem(LS_PREFIX + "tagsUpdatedAt", String(tagsUpdatedAt));
+    if (autoSyncEnabled && currentUser) syncMetaToCloud();
+  }
+
+  function recordRecentTags(tagNames) {
+    if (!tagNames || !tagNames.length) return;
+    tagNames.forEach(name => {
+      recentTags = [name, ...recentTags.filter(x => x !== name)];
+    });
+    if (recentTags.length > 60) recentTags = recentTags.slice(0, 60);
+    localStorage.setItem(LS_PREFIX + "recentTags", JSON.stringify(recentTags));
+    if (autoSyncEnabled && currentUser) syncMetaToCloud();
   }
 
   function initIndexedDB() {
     return new Promise((resolve, reject) => {
+      if (db) return resolve();
       const req = indexedDB.open(IDB_NAME, 1);
       req.onupgradeneeded = (e) => {
         const idb = e.target.result;
@@ -123,7 +172,9 @@
 
   function initFirebase() {
     if (!window.firebase || !window.FIREBASE_CONFIG || window.FIREBASE_CONFIG.apiKey.includes("ここに")) {
-      updateAuthUI(null, "ローカル動作中（Firebase未設定）");
+      showAppShell(true);
+      updateAuthUI(null, "ローカル動作中");
+      bootAppData();
       return;
     }
     try {
@@ -136,17 +187,28 @@
       fbAuth.onAuthStateChanged(async (user) => {
         currentUser = user;
         if (user) {
+          showAppShell(true);
           updateAuthUI(user, user.email);
+          await bootAppData();
           if (autoSyncEnabled) await syncWithCloud();
           startAutoSyncTimers();
         } else {
+          showAppShell(false);
           updateAuthUI(null, "未ログイン");
         }
       });
     } catch (e) {
       console.error(e);
-      updateAuthUI(null, "Firebase初期化エラー");
+      showAppShell(false);
     }
+  }
+
+  async function bootAppData() {
+    renderTagPalette();
+    await initIndexedDB();
+    await loadMemosFromIDB();
+    renderMemoList();
+    updateConflictBadge();
   }
 
   function updateAuthUI(user, statusText) {
@@ -172,6 +234,51 @@
     });
   }
 
+  async function syncMetaWithCloud() {
+    if (!fbDb || !currentUser || !navigator.onLine) return;
+    try {
+      const ref = fbDb.collection(COLLECTION_META).doc("tags");
+      const snap = await ref.get();
+      if (snap.exists) {
+        const remote = snap.data();
+        const remoteTime = remote.updatedAt || 0;
+        if (remoteTime > tagsUpdatedAt) {
+          if (Array.isArray(remote.categories)) {
+            tagCategories = remote.categories;
+            localStorage.setItem(LS_PREFIX + "tags", JSON.stringify(tagCategories));
+          }
+          if (Array.isArray(remote.dictRules)) {
+            dictRules = remote.dictRules;
+            localStorage.setItem(LS_PREFIX + "dict", JSON.stringify(dictRules));
+          }
+          if (Array.isArray(remote.recentTags)) {
+            recentTags = remote.recentTags;
+            localStorage.setItem(LS_PREFIX + "recentTags", JSON.stringify(recentTags));
+          }
+          tagsUpdatedAt = remoteTime;
+          localStorage.setItem(LS_PREFIX + "tagsUpdatedAt", String(tagsUpdatedAt));
+          renderTagPalette();
+        } else if (tagsUpdatedAt > remoteTime) {
+          await syncMetaToCloud();
+        }
+      } else {
+        await syncMetaToCloud();
+      }
+    } catch (e) { console.error("Meta sync error:", e); }
+  }
+
+  async function syncMetaToCloud() {
+    if (!fbDb || !currentUser || !navigator.onLine) return;
+    try {
+      await fbDb.collection(COLLECTION_META).doc("tags").set({
+        categories: tagCategories,
+        dictRules: dictRules,
+        recentTags: recentTags,
+        updatedAt: tagsUpdatedAt || Date.now()
+      });
+    } catch (e) { console.error(e); }
+  }
+
   async function syncWithCloud(silent = false) {
     if (!fbDb || !currentUser) {
       if (!silent) toast("Googleログインするとクラウド同期できます");
@@ -184,6 +291,9 @@
     if (!silent) toast("同期中...");
 
     try {
+      // タグ・辞書・最近使ったタグの双方向同期
+      await syncMetaWithCloud();
+
       const col = fbDb.collection(COLLECTION_MEMOS);
       const allLocal = await getAllMemosFromIDBIncludingDeleted();
       const localMap = new Map(allLocal.map(m => [m.id, m]));
@@ -238,14 +348,14 @@
     }
   }
 
-  async function syncTagsToCloud() {
-    if (!fbDb || !currentUser || !navigator.onLine) return;
-    try {
-      await fbDb.collection(COLLECTION_META).doc("tags").set({
-        categories: tagCategories,
-        updatedAt: Date.now()
-      });
-    } catch (e) { console.error(e); }
+  function updateSaveAlert() {
+    const textarea = document.getElementById("memoInput");
+    const alertEl = document.getElementById("saveAlertText");
+    const saveBtn = document.getElementById("btnSaveMemo");
+    if (!textarea || !alertEl || !saveBtn) return;
+    const isAlert = textarea.value.trim().length >= 2;
+    alertEl.classList.toggle("active", isAlert);
+    saveBtn.classList.toggle("btn-save-alert", isAlert);
   }
 
   async function saveMemo() {
@@ -288,6 +398,8 @@
       }
     }
 
+    recordRecentTags(tags);
+
     const now = Date.now();
     if (editingMemoId) {
       const target = memos.find(m => m.id === editingMemoId);
@@ -321,6 +433,8 @@
     }
 
     textarea.value = "";
+    textarea.style.height = "";
+    updateSaveAlert();
     composerSelectedTags.clear();
     renderTagPalette();
     renderMemoList();
@@ -344,29 +458,77 @@
     return "#64748b";
   }
 
-  function renderTagPalette() {
-    const tabsEl = document.getElementById("catTabs");
-    const listEl = document.getElementById("composerTagList");
-    const searchTagsEl = document.getElementById("searchTagList");
-    if (!tabsEl || !listEl) return;
+  function getActiveTagsForDisplay() {
+    if (activeCatId === "recent") {
+      const allValid = new Set(getAllTagNames());
+      return recentTags
+        .filter(name => allValid.has(name))
+        .slice(0, recentLimit)
+        .map(name => ({ id: "rec_" + name, name, color: getTagColor(name) }));
+    }
+    const activeCat = tagCategories.find(c => c.id === activeCatId) || tagCategories[0];
+    return activeCat ? activeCat.tags : [];
+  }
 
-    tabsEl.innerHTML = "";
-    tagCategories.forEach(cat => {
+  function renderSelectedTagsPreview() {
+    const el = document.getElementById("selectedTagsPreview");
+    if (!el) return;
+    if (composerSelectedTags.size === 0) {
+      el.innerHTML = '<span style="color:var(--text-sub);">選択中のタグ：なし</span>';
+      return;
+    }
+    el.innerHTML = '<span style="color:var(--text-sub);margin-right:4px;">選択中:</span>';
+    composerSelectedTags.forEach(tagName => {
+      const chip = document.createElement("span");
+      chip.className = "selected-tag-chip";
+      chip.style.background = getTagColor(tagName);
+      chip.textContent = tagName + " ×";
+      chip.title = "クリックで解除";
+      chip.onclick = () => {
+        composerSelectedTags.delete(tagName);
+        renderTagPalette();
+      };
+      el.appendChild(chip);
+    });
+  }
+
+  function renderCategoryTabsInto(containerEl) {
+    if (!containerEl) return;
+    containerEl.innerHTML = "";
+    const allTabs = [...tagCategories, { id: "recent", name: "🕒最近使ったタグ" }];
+    allTabs.forEach(cat => {
       const btn = document.createElement("button");
       btn.className = "cat-tab" + (cat.id === activeCatId ? " active" : "");
       btn.textContent = cat.name;
       btn.onclick = () => { activeCatId = cat.id; renderTagPalette(); };
-      tabsEl.appendChild(btn);
+      containerEl.appendChild(btn);
     });
+  }
 
-    const activeCat = tagCategories.find(c => c.id === activeCatId) || tagCategories[0];
+  function renderTagPalette() {
+    const tabsEl = document.getElementById("catTabs");
+    const searchTabsEl = document.getElementById("searchCatTabs");
+    const listEl = document.getElementById("composerTagList");
+    const searchTagsEl = document.getElementById("searchTagList");
+    if (!tabsEl || !listEl) return;
+
+    renderCategoryTabsInto(tabsEl);
+    renderCategoryTabsInto(searchTabsEl);
+    renderSelectedTagsPreview();
+
+    const displayTags = getActiveTagsForDisplay();
+    const isRecent = (activeCatId === "recent");
+    const activeCat = tagCategories.find(c => c.id === activeCatId);
+
     listEl.innerHTML = "";
-    if (activeCat) {
-      activeCat.tags.forEach((tag, idx) => {
+    if (displayTags.length === 0 && isRecent) {
+      listEl.innerHTML = '<span style="font-size:12px;color:var(--text-sub);">まだ最近使ったタグはありません</span>';
+    } else {
+      displayTags.forEach((tag, idx) => {
         const btn = document.createElement("button");
         btn.className = "tag-btn" + (composerSelectedTags.has(tag.name) ? " selected" : "");
         btn.textContent = tag.name;
-        btn.draggable = true;
+        btn.draggable = !isRecent;
         btn.style.borderColor = tag.color;
         if (composerSelectedTags.has(tag.name)) btn.style.background = tag.color;
 
@@ -376,28 +538,30 @@
           renderTagPalette();
         };
 
-        btn.ondragstart = (e) => {
-          e.dataTransfer.setData("text/plain", String(idx));
-          btn.classList.add("dragging");
-        };
-        btn.ondragend = () => btn.classList.remove("dragging");
-        btn.ondragover = (e) => e.preventDefault();
-        btn.ondrop = (e) => {
-          e.preventDefault();
-          const fromIdx = Number(e.dataTransfer.getData("text/plain"));
-          if (fromIdx === idx) return;
-          const [moved] = activeCat.tags.splice(fromIdx, 1);
-          activeCat.tags.splice(idx, 0, moved);
-          saveLocalTags();
-          renderTagPalette();
-        };
+        if (!isRecent && activeCat) {
+          btn.ondragstart = (e) => {
+            e.dataTransfer.setData("text/plain", String(idx));
+            btn.classList.add("dragging");
+          };
+          btn.ondragend = () => btn.classList.remove("dragging");
+          btn.ondragover = (e) => e.preventDefault();
+          btn.ondrop = (e) => {
+            e.preventDefault();
+            const fromIdx = Number(e.dataTransfer.getData("text/plain"));
+            if (fromIdx === idx) return;
+            const [moved] = activeCat.tags.splice(fromIdx, 1);
+            activeCat.tags.splice(idx, 0, moved);
+            saveLocalTags();
+            renderTagPalette();
+          };
+        }
         listEl.appendChild(btn);
       });
     }
 
-    if (searchTagsEl && activeCat) {
+    if (searchTagsEl) {
       searchTagsEl.innerHTML = "";
-      activeCat.tags.forEach(tag => {
+      displayTags.forEach(tag => {
         const btn = document.createElement("button");
         const isInc = searchIncludeTags.has(tag.name);
         const isExc = searchExcludeTags.has(tag.name);
@@ -493,6 +657,7 @@
         `<span class="memo-tag-badge" style="background:${getTagColor(t)}">${escapeHtml(t)}</span>`
       ).join("");
 
+      // 削除ボタンはメモ左下（タグの冒頭）に配置
       div.innerHTML = `
         <div class="memo-meta">
           <div>
@@ -504,12 +669,14 @@
             <button class="btn btn-sm" data-act="pin" data-id="${m.id}">${m.pinned ? "ピン解除" : "📌"}</button>
             <button class="btn btn-sm" data-act="copy" data-id="${m.id}">📋コピー</button>
             <button class="btn btn-sm" data-act="edit" data-id="${m.id}">✏️編集</button>
-            <button class="btn btn-sm" data-act="del" data-id="${m.id}">🗑️</button>
           </div>
         </div>
         <div class="memo-text">${escapeHtml(m.text)}</div>
         ${m.refinedText ? `<div class="memo-refined"><strong>✨AI整形:</strong>\n${escapeHtml(m.refinedText)}</div>` : ""}
-        <div class="memo-tags">${tagsHtml}</div>
+        <div class="memo-tags">
+          <button class="btn btn-sm" data-act="del" data-id="${m.id}" title="このメモを削除">🗑️</button>
+          ${tagsHtml}
+        </div>
       `;
       container.appendChild(div);
     });
@@ -551,12 +718,21 @@
       toast("メモをコピーしました");
     } else if (act === "edit") {
       editingMemoId = m.id;
-      document.getElementById("memoInput").value = m.text;
+      const textarea = document.getElementById("memoInput");
+      textarea.value = m.text;
+      // 行数分に広げてカーソルを末尾へ
+      textarea.style.height = "auto";
+      textarea.style.height = Math.max(90, textarea.scrollHeight + 12) + "px";
       composerSelectedTags = new Set(m.tags || []);
       document.getElementById("btnSaveMemo").textContent = "💾 更新保存";
       document.getElementById("btnCancelEdit").style.display = "inline-flex";
+      updateSaveAlert();
       renderTagPalette();
       window.scrollTo({ top: 0, behavior: "smooth" });
+      setTimeout(() => {
+        textarea.focus();
+        textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+      }, 150);
     } else if (act === "del") {
       if (!confirm("このメモを削除しますか？")) return;
       m.deleted = true;
@@ -695,7 +871,10 @@
     const sharedText = [params.get("title"), params.get("text"), params.get("url")].filter(Boolean).join("\n");
     if (sharedText) {
       const input = document.getElementById("memoInput");
-      if (input) input.value = sharedText;
+      if (input) {
+        input.value = sharedText;
+        updateSaveAlert();
+      }
       history.replaceState({}, "", window.location.pathname);
       toast("共有テキストを入力欄にセットしました");
     }
@@ -733,6 +912,9 @@
   function openSettingsModal() {
     renderTagManager();
     renderDictManager();
+    const recInput = document.getElementById("recentLimitInput");
+    if (recInput) recInput.value = String(recentLimit);
+
     if (IS_AI_VER && window.AIEngine) {
       const cfg = window.AIEngine.getConfig();
       document.getElementById("aiProvider").value = cfg.provider;
@@ -754,10 +936,23 @@
 
     list.innerHTML = "";
     tagCategories.forEach(cat => {
+      // グループ名変更UI
       const h = document.createElement("div");
-      h.style.fontWeight = "700";
-      h.style.margin = "8px 0 4px";
-      h.textContent = cat.name;
+      h.style.cssText = "display:flex;align-items:center;gap:6px;margin:10px 0 4px;";
+      h.innerHTML = `
+        <input type="text" value="${escapeHtml(cat.name)}" style="font-weight:700;padding:2px 6px;border:1px solid var(--border);border-radius:4px;font-size:13px;">
+        <button class="btn btn-sm">グループ名保存</button>
+      `;
+      const nameInput = h.querySelector("input");
+      h.querySelector("button").onclick = () => {
+        const newName = nameInput.value.trim();
+        if (!newName) return;
+        cat.name = newName;
+        saveLocalTags();
+        renderTagPalette();
+        renderTagManager();
+        toast(`グループ名を「${newName}」に変更しました`);
+      };
       list.appendChild(h);
 
       const wrap = document.createElement("div");
@@ -820,20 +1015,42 @@
     return (str || "").replace(/[&<>"']/g, s => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[s]));
   }
 
+  function doGoogleLogin() {
+    if (!fbAuth) return toast("先にfirebase-config.jsを設定してください");
+    fbAuth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e => alert(e.message));
+  }
+
   function bindUIEvents() {
+    const memoInput = document.getElementById("memoInput");
+    memoInput.addEventListener("input", updateSaveAlert);
+    memoInput.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") saveMemo();
+    });
+
     document.getElementById("btnSaveMemo").onclick = saveMemo;
     document.getElementById("btnCancelEdit").onclick = () => {
       editingMemoId = null;
-      document.getElementById("memoInput").value = "";
+      memoInput.value = "";
+      memoInput.style.height = "";
+      updateSaveAlert();
       composerSelectedTags.clear();
       document.getElementById("btnSaveMemo").textContent = "💾 保存";
       document.getElementById("btnCancelEdit").style.display = "none";
       renderTagPalette();
     };
 
-    document.getElementById("memoInput").addEventListener("keydown", (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") saveMemo();
+    // スクロールトップ＆メモ入力欄フォーカスボタン
+    const btnScrollTop = document.getElementById("btnScrollTop");
+    window.addEventListener("scroll", () => {
+      if (window.scrollY > 220) btnScrollTop.classList.add("visible");
+      else btnScrollTop.classList.remove("visible");
     });
+    btnScrollTop.onclick = () => {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      setTimeout(() => {
+        memoInput.focus();
+      }, 200);
+    };
 
     if (IS_AI_VER) {
       const chkAiTag = document.getElementById("chkAiTag");
@@ -870,10 +1087,8 @@
       toast(autoSyncEnabled ? "自動同期ON" : "自動同期OFF（手動同期のみ）");
     };
     document.getElementById("btnManualSync").onclick = () => syncWithCloud(false);
-    document.getElementById("btnLogin").onclick = () => {
-      if (!fbAuth) return toast("先にfirebase-config.jsを設定してください");
-      fbAuth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e => alert(e.message));
-    };
+    document.getElementById("btnLogin").onclick = doGoogleLogin;
+    document.getElementById("btnGuestLogin").onclick = doGoogleLogin;
     document.getElementById("btnLogout").onclick = () => fbAuth?.signOut();
     document.getElementById("btnShowConflicts").onclick = openConflictModal;
 
@@ -882,6 +1097,14 @@
     document.querySelectorAll("[data-close-modal]").forEach(btn => {
       btn.onclick = () => btn.closest(".modal-backdrop").classList.remove("open");
     });
+
+    document.getElementById("btnSaveRecentLimit").onclick = () => {
+      const val = Math.max(5, Math.min(60, Number(document.getElementById("recentLimitInput").value) || 30));
+      recentLimit = val;
+      localStorage.setItem(LS_PREFIX + "recentLimit", String(val));
+      renderTagPalette();
+      toast(`最近使ったタグの表示数を ${val}件 に変更しました`);
+    };
 
     document.getElementById("btnRunBulkImport").onclick = () => {
       const txt = document.getElementById("bulkImportText").value;
@@ -918,7 +1141,7 @@
         document.getElementById("newTagName").value = "";
         renderTagPalette();
         renderTagManager();
-        toast("タグを追加しました");
+        toast("タグを追加しました（クラウドにも同期されます）");
       }
     };
 
@@ -934,7 +1157,7 @@
     };
 
     document.getElementById("btnExportTags").onclick = () => {
-      downloadFile(`tags_${MODE}.json`, JSON.stringify({ tagCategories, dictRules }, null, 2));
+      downloadFile(`tags_${MODE}.json`, JSON.stringify({ tagCategories, dictRules, recentTags }, null, 2));
     };
     document.getElementById("fileImportTags").onchange = (e) => {
       const f = e.target.files[0];
@@ -944,6 +1167,7 @@
         const data = JSON.parse(r.result);
         if (data.tagCategories) tagCategories = data.tagCategories;
         if (data.dictRules) dictRules = data.dictRules;
+        if (data.recentTags) recentTags = data.recentTags;
         saveLocalTags();
         saveLocalDict();
         renderTagPalette();
@@ -956,7 +1180,7 @@
 
     document.getElementById("btnBackupJson").onclick = () => {
       downloadFile(`backup_${MODE}_${new Date().toISOString().slice(0,10)}.json`,
-        JSON.stringify({ memos, tagCategories, dictRules }, null, 2));
+        JSON.stringify({ memos, tagCategories, dictRules, recentTags }, null, 2));
     };
     document.getElementById("btnBackupTxt").onclick = () => {
       const txt = memos.map(m => formatMemoForCopy(m, "both")).join("\n\n====================\n\n");

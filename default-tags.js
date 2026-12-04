@@ -21,7 +21,8 @@ window.DEFAULT_TAG_CATEGORIES = [
       { id: "t_p9", name: "9点", color: "#e11d48" },
       { id: "t_p10", name: "10点", color: "#be123c" },
       { id: "t_hold", name: "🗑️没案・保留", color: "#6b7280" },
-      { id: "t_check", name: "🔍要検証", color: "#0284c7" }
+      { id: "t_check", name: "🔍要検証", color: "#0284c7" },
+      { id: "t_unsorted", name: "📂未整理", color: "#64748b" }
     ]
   },
   {
@@ -149,7 +150,11 @@ window.DEFAULT_TAG_CATEGORIES = [
     tags: [
       { id: "t_rev_game", name: "🎮ゲーム批評", color: "#334155" },
       { id: "t_rev_anime", name: "📺アニメ批評", color: "#475569" },
-      { id: "t_rev_movie", name: "🎬映画・ドラマ批評", color: "#64748b" }
+      { id: "t_rev_movie", name: "🎬映画・ドラマ批評", color: "#64748b" },
+      { id: "t_ref_other", name: "📚他作を参考", color: "#0f766e" },
+      { id: "t_ref_anime", name: "📺アニメ", color: "#2563eb" },
+      { id: "t_ref_game", name: "🎮ゲーム", color: "#4f46e5" },
+      { id: "t_ref_novel", name: "📖ノベル", color: "#7c3aed" }
     ]
   }
 ];

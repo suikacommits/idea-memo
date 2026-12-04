@@ -1,8 +1,13 @@
-const CACHE_NAME = "idea-memo-v1";
+const CACHE_NAME = "idea-memo-v2";
 const ASSETS = ["./ai.html", "./no-ai.html", "./style.css", "./app-core.js", "./ai-engine.js", "./default-tags.js", "./firebase-config.js"];
 
 self.addEventListener("install", (e) => {
+  self.skipWaiting();
   e.waitUntil(caches.open(CACHE_NAME).then(c => c.addAll(ASSETS)).catch(()=>{}));
+});
+
+self.addEventListener("activate", (e) => {
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))));
 });
 
 self.addEventListener("fetch", (e) => {

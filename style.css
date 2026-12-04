@@ -39,6 +39,49 @@ body {
   font-size: 14px;
 }
 
+/* 未ログイン時のカムフラージュ画面（404風） */
+#guestScreen {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #fafafa;
+  color: #333;
+  padding: 24px;
+  text-align: center;
+}
+#guestScreen h1 {
+  font-size: 48px;
+  margin: 0 0 8px;
+  color: #666;
+  font-weight: 300;
+}
+#guestScreen p {
+  color: #777;
+  margin: 4px 0;
+  font-size: 14px;
+}
+#btnGuestLogin {
+  margin-top: 40px;
+  background: transparent;
+  border: 1px solid #e5e7eb;
+  color: #9ca3af;
+  font-size: 12px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+#btnGuestLogin:hover {
+  color: #4b5563;
+  border-color: #d1d5db;
+}
+
+/* アプリ本体（ログイン前は非表示） */
+#appShell {
+  display: none;
+}
+
 .app-header {
   position: sticky;
   top: 0;
@@ -87,10 +130,30 @@ body {
 .btn-warn { background: #fef08a; color: #854d0e; border-color: #eab308; font-weight: 600; }
 .btn-sm { padding: 3px 7px; font-size: 12px; }
 
+/* 保存おす！警告＆点滅アニメーション */
+.save-alert-text {
+  color: #dc2626;
+  font-weight: 800;
+  font-size: 13px;
+  display: none;
+}
+.save-alert-text.active {
+  display: inline-block;
+}
+@keyframes pulseRed {
+  0% { background-color: #dc2626; border-color: #dc2626; box-shadow: 0 0 0 0 rgba(220,38,38,0.6); }
+  50% { background-color: #ef4444; border-color: #ef4444; box-shadow: 0 0 0 6px rgba(220,38,38,0); }
+  100% { background-color: #dc2626; border-color: #dc2626; box-shadow: 0 0 0 0 rgba(220,38,38,0); }
+}
+.btn-save-alert {
+  animation: pulseRed 1.2s infinite;
+  color: #fff !important;
+}
+
 .container {
   max-width: 1100px;
   margin: 0 auto;
-  padding: 10px;
+  padding: 10px 10px 70px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -139,6 +202,44 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  cursor: pointer;
+}
+.composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* スマホ版は保存ボタンを右寄りに */
+@media (max-width: 640px) {
+  .composer-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+/* 選択中タグのプレビュー（保存ボタンとタグ選択の間） */
+.selected-tags-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  background: var(--surface-alt);
+  border-radius: 6px;
+  min-height: 32px;
+  font-size: 12px;
+}
+.selected-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -273,7 +374,8 @@ select {
 .memo-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  align-items: center;
+  gap: 5px;
   margin-top: 6px;
 }
 .memo-tag-badge {
@@ -281,6 +383,29 @@ select {
   padding: 2px 6px;
   border-radius: 10px;
   color: #fff;
+}
+
+/* 一番上のメモ入力欄へ戻るフローティングボタン */
+#btnScrollTop {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 80;
+  background: var(--primary);
+  color: #fff;
+  border: none;
+  border-radius: 24px;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+  cursor: pointer;
+  display: none;
+}
+#btnScrollTop.visible {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .modal-backdrop {
@@ -339,7 +464,7 @@ select {
 
 #toast {
   position: fixed;
-  bottom: 16px;
+  bottom: 70px;
   right: 16px;
   background: #1f2328;
   color: #fff;
