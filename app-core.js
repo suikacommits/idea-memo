@@ -1,5 +1,5 @@
 // ============================================================
-// アイデア・メモ整理ソフト コアエンジン v2
+// アイデア・メモ整理ソフト コアエンジン v3
 // ============================================================
 (function() {
   const MODE = window.APP_MODE || "noai";
@@ -26,6 +26,7 @@
   let searchIncludeTags = new Set();
   let searchExcludeTags = new Set();
   let selectedMemoIds = new Set();
+  let tempExpandedIds = new Set(); // 一時的に展開しているメモID（折りたたみフラグ自体は維持）
   let editingMemoId = null;
   let visibleLimit = 50;
   let autoSyncEnabled = localStorage.getItem(LS_PREFIX + "autoSync") !== "false";
@@ -39,11 +40,21 @@
     initFirebase();
   });
 
+  function focusMemoInput() {
+    const input = document.getElementById("memoInput");
+    if (input) {
+      setTimeout(() => {
+        try { input.focus(); } catch (e) {}
+      }, 120);
+    }
+  }
+
   function showAppShell(isLoggedIn) {
     const guest = document.getElementById("guestScreen");
     const shell = document.getElementById("appShell");
     if (guest) guest.style.display = isLoggedIn ? "none" : "flex";
     if (shell) shell.style.display = isLoggedIn ? "block" : "none";
+    if (isLoggedIn) focusMemoInput();
   }
 
   function toast(msg) {
@@ -59,7 +70,6 @@
     const savedTags = localStorage.getItem(LS_PREFIX + "tags");
     tagCategories = savedTags ? JSON.parse(savedTags) : JSON.parse(JSON.stringify(window.DEFAULT_TAG_CATEGORIES));
 
-    // v2追加タグの自動マージ（1回のみ）
     if (!localStorage.getItem(LS_PREFIX + "v2_tags_migrated")) {
       mergeNewDefaultTags();
       localStorage.setItem(LS_PREFIX + "v2_tags_migrated", "1");
@@ -291,7 +301,6 @@
     if (!silent) toast("同期中...");
 
     try {
-      // タグ・辞書・最近使ったタグの双方向同期
       await syncMetaWithCloud();
 
       const col = fbDb.collection(COLLECTION_MEMOS);
@@ -350,12 +359,19 @@
 
   function updateSaveAlert() {
     const textarea = document.getElementById("memoInput");
-    const alertEl = document.getElementById("saveAlertText");
-    const saveBtn = document.getElementById("btnSaveMemo");
-    if (!textarea || !alertEl || !saveBtn) return;
+    if (!textarea) return;
     const isAlert = textarea.value.trim().length >= 2;
-    alertEl.classList.toggle("active", isAlert);
-    saveBtn.classList.toggle("btn-save-alert", isAlert);
+    document.querySelectorAll(".save-alert-text").forEach(el => el.classList.toggle("active", isAlert));
+    document.querySelectorAll(".btn-save-memo").forEach(btn => btn.classList.toggle("btn-save-alert", isAlert));
+  }
+
+  function setEditingUI(isEditing) {
+    document.querySelectorAll(".btn-save-memo").forEach(btn => {
+      btn.textContent = isEditing ? "💾 更新保存" : "💾 保存";
+    });
+    document.querySelectorAll(".btn-cancel-edit").forEach(btn => {
+      btn.style.display = isEditing ? "inline-flex" : "none";
+    });
   }
 
   async function saveMemo() {
@@ -412,8 +428,7 @@
         await idbPutMemo(target);
       }
       editingMemoId = null;
-      document.getElementById("btnSaveMemo").textContent = "💾 保存";
-      document.getElementById("btnCancelEdit").style.display = "none";
+      setEditingUI(false);
       toast("メモを更新しました");
     } else {
       const newMemo = {
@@ -422,6 +437,7 @@
         refinedText,
         tags,
         pinned: false,
+        collapsed: false,
         deleted: false,
         createdAt: now,
         updatedAt: now,
@@ -657,7 +673,21 @@
         `<span class="memo-tag-badge" style="background:${getTagColor(t)}">${escapeHtml(t)}</span>`
       ).join("");
 
-      // 削除ボタンはメモ左下（タグの冒頭）に配置
+      const isFlagCollapsed = !!m.collapsed;
+      const isTempExpanded = tempExpandedIds.has(m.id);
+      const showClamped = isFlagCollapsed && !isTempExpanded;
+
+      // 折りたたみフラグ操作ボタン（ONにする / フラグ解除する）
+      // ※編集ボタンは必ず一番右に配置
+      const foldFlagBtn = isFlagCollapsed
+        ? `<button class="btn btn-sm" data-act="unfold_flag" data-id="${m.id}" title="折りたたみ設定を解除">📂畳み解除</button>`
+        : `<button class="btn btn-sm" data-act="fold_flag" data-id="${m.id}" title="このメモを最初から6行折りたたみ表示にする">📁畳む</button>`;
+
+      // 折りたたみフラグON時の、一時展開／再折りたたみトグルボタン（フラグは維持）
+      const tempToggleHtml = isFlagCollapsed
+        ? `<button class="btn-expand-toggle" data-act="temp_toggle" data-id="${m.id}">${isTempExpanded ? "▲ 6行に戻す（畳み設定は維持）" : "▼ 続きを読む（一時展開）"}</button>`
+        : "";
+
       div.innerHTML = `
         <div class="memo-meta">
           <div>
@@ -665,13 +695,15 @@
             <span>${m.pinned ? "📌 " : ""}${dateStr}</span>
             ${m.conflictOf ? '<span style="color:#dc2626;font-weight:bold;"> [競合コピー]</span>' : ""}
           </div>
-          <div style="display:flex;gap:4px;">
+          <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">
             <button class="btn btn-sm" data-act="pin" data-id="${m.id}">${m.pinned ? "ピン解除" : "📌"}</button>
+            ${foldFlagBtn}
             <button class="btn btn-sm" data-act="copy" data-id="${m.id}">📋コピー</button>
             <button class="btn btn-sm" data-act="edit" data-id="${m.id}">✏️編集</button>
           </div>
         </div>
-        <div class="memo-text">${escapeHtml(m.text)}</div>
+        <div class="memo-text ${showClamped ? "collapsed-6" : ""}">${escapeHtml(m.text)}</div>
+        ${tempToggleHtml}
         ${m.refinedText ? `<div class="memo-refined"><strong>✨AI整形:</strong>\n${escapeHtml(m.refinedText)}</div>` : ""}
         <div class="memo-tags">
           <button class="btn btn-sm" data-act="del" data-id="${m.id}" title="このメモを削除">🗑️</button>
@@ -712,6 +744,29 @@
       m.dirty = true;
       await idbPutMemo(m);
       renderMemoList();
+      if (autoSyncEnabled && currentUser && navigator.onLine) syncWithCloud(true);
+    } else if (act === "fold_flag") {
+      m.collapsed = true;
+      m.updatedAt = Date.now();
+      m.dirty = true;
+      tempExpandedIds.delete(id);
+      await idbPutMemo(m);
+      renderMemoList();
+      toast("折りたたみ表示をONにしました（6行表示）");
+      if (autoSyncEnabled && currentUser && navigator.onLine) syncWithCloud(true);
+    } else if (act === "unfold_flag") {
+      m.collapsed = false;
+      m.updatedAt = Date.now();
+      m.dirty = true;
+      tempExpandedIds.delete(id);
+      await idbPutMemo(m);
+      renderMemoList();
+      toast("折りたたみ設定を解除しました");
+      if (autoSyncEnabled && currentUser && navigator.onLine) syncWithCloud(true);
+    } else if (act === "temp_toggle") {
+      if (tempExpandedIds.has(id)) tempExpandedIds.delete(id);
+      else tempExpandedIds.add(id);
+      renderMemoList();
     } else if (act === "copy") {
       const txt = formatMemoForCopy(m, "both");
       await navigator.clipboard.writeText(txt);
@@ -720,12 +775,10 @@
       editingMemoId = m.id;
       const textarea = document.getElementById("memoInput");
       textarea.value = m.text;
-      // 行数分に広げてカーソルを末尾へ
       textarea.style.height = "auto";
       textarea.style.height = Math.max(90, textarea.scrollHeight + 12) + "px";
       composerSelectedTags = new Set(m.tags || []);
-      document.getElementById("btnSaveMemo").textContent = "💾 更新保存";
-      document.getElementById("btnCancelEdit").style.display = "inline-flex";
+      setEditingUI(true);
       updateSaveAlert();
       renderTagPalette();
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -891,6 +944,7 @@
         refinedText: "",
         tags: [],
         pinned: false,
+        collapsed: false,
         deleted: false,
         createdAt: now + i,
         updatedAt: now + i,
@@ -936,7 +990,6 @@
 
     list.innerHTML = "";
     tagCategories.forEach(cat => {
-      // グループ名変更UI
       const h = document.createElement("div");
       h.style.cssText = "display:flex;align-items:center;gap:6px;margin:10px 0 4px;";
       h.innerHTML = `
@@ -1027,19 +1080,22 @@
       if ((e.ctrlKey || e.metaKey) && e.key === "Enter") saveMemo();
     });
 
-    document.getElementById("btnSaveMemo").onclick = saveMemo;
-    document.getElementById("btnCancelEdit").onclick = () => {
-      editingMemoId = null;
-      memoInput.value = "";
-      memoInput.style.height = "";
-      updateSaveAlert();
-      composerSelectedTags.clear();
-      document.getElementById("btnSaveMemo").textContent = "💾 保存";
-      document.getElementById("btnCancelEdit").style.display = "none";
-      renderTagPalette();
-    };
+    // 3か所の保存ボタン＆キャンセルボタンすべてにイベントを紐付け
+    document.querySelectorAll(".btn-save-memo").forEach(btn => {
+      btn.onclick = saveMemo;
+    });
+    document.querySelectorAll(".btn-cancel-edit").forEach(btn => {
+      btn.onclick = () => {
+        editingMemoId = null;
+        memoInput.value = "";
+        memoInput.style.height = "";
+        updateSaveAlert();
+        composerSelectedTags.clear();
+        setEditingUI(false);
+        renderTagPalette();
+      };
+    });
 
-    // スクロールトップ＆メモ入力欄フォーカスボタン
     const btnScrollTop = document.getElementById("btnScrollTop");
     window.addEventListener("scroll", () => {
       if (window.scrollY > 220) btnScrollTop.classList.add("visible");

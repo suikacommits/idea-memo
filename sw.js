@@ -1,4 +1,4 @@
-const CACHE_NAME = "idea-memo-v2";
+const CACHE_NAME = "idea-memo-v3";
 const ASSETS = ["./ai.html", "./no-ai.html", "./style.css", "./app-core.js", "./ai-engine.js", "./default-tags.js", "./firebase-config.js"];
 
 self.addEventListener("install", (e) => {

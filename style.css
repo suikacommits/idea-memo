@@ -167,6 +167,22 @@ body {
   box-shadow: var(--shadow);
 }
 
+/* メモ欄の上＆タグ一覧の下の追加保存バー（常に右寄せ） */
+.composer-top-save {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.composer-bottom-save {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 .composer-textarea {
   width: 100%;
   min-height: 90px;
@@ -208,14 +224,6 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-/* スマホ版は保存ボタンを右寄りに */
-@media (max-width: 640px) {
-  .composer-actions {
-    width: 100%;
-    justify-content: flex-end;
-  }
 }
 
 /* 選択中タグのプレビュー（保存ボタンとタグ選択の間） */
@@ -301,6 +309,18 @@ body {
 }
 .tag-btn.dragging { opacity: 0.4; }
 
+/* スマホ版：保存ボタン・タググループ名・タグ一覧を右寄りに */
+@media (max-width: 640px) {
+  .composer-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .cat-tabs,
+  .tag-list {
+    justify-content: flex-end;
+  }
+}
+
 .search-row {
   display: flex;
   flex-wrap: wrap;
@@ -361,6 +381,24 @@ select {
   word-break: break-word;
   font-size: 14px;
   margin-bottom: 6px;
+}
+/* 折りたたみ表示（6行まで表示） */
+.memo-text.collapsed-6 {
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.btn-expand-toggle {
+  margin-bottom: 6px;
+  font-size: 12px;
+  padding: 2px 8px;
+  background: var(--surface-alt);
+  color: var(--primary);
+  border: 1px solid var(--primary);
+  border-radius: 12px;
+  cursor: pointer;
+  font-weight: 600;
 }
 .memo-refined {
   background: var(--surface-alt);
